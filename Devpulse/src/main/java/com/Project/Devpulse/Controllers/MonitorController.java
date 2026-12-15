@@ -3,6 +3,7 @@ package com.Project.Devpulse.Controllers;
 import com.Project.Devpulse.DTOs.Monitor.*;
 import com.Project.Devpulse.Models.User;
 import com.Project.Devpulse.Services.MonitorService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,7 +20,7 @@ public class MonitorController {
     private final MonitorService monitorService;
 
     @PostMapping
-    public MonitorResponse create(@RequestBody CreateMonitorRequest request, @AuthenticationPrincipal User user) {
+    public MonitorResponse create(@Valid @RequestBody CreateMonitorRequest request, @AuthenticationPrincipal User user) {
         return monitorService.create(request, user);
     }
 
@@ -34,7 +35,7 @@ public class MonitorController {
     }
 
     @PutMapping("/{id}")
-    public MonitorResponse update(@PathVariable UUID id, @RequestBody UpdateMonitorRequest request, @AuthenticationPrincipal User user) {
+    public MonitorResponse update(@PathVariable UUID id, @Valid @RequestBody UpdateMonitorRequest request, @AuthenticationPrincipal User user) {
         return monitorService.update(id, request, user);
     }
 

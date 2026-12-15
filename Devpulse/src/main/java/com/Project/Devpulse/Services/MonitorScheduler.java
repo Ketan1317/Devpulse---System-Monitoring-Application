@@ -1,12 +1,10 @@
 package com.Project.Devpulse.Services;
 
 import com.Project.Devpulse.Models.Monitoring.Monitor;
-import com.Project.Devpulse.Models.User;
 import com.Project.Devpulse.Repositories.MonitorRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -25,7 +23,7 @@ public class MonitorScheduler {
     @Scheduled(fixedRate = 30000) // every 30 seconds
     public void runChecks() {
 
-        log.info("Running monitor scheduler...");
+        log.debug("Running monitor scheduler");
 
         List<Monitor> monitors = monitorRepository.findByActiveTrue();
 
@@ -37,9 +35,9 @@ public class MonitorScheduler {
 
                 if (shouldRun(monitor, now)) {
 
-                    monitorExecutorService.runCheck(monitor.getId());
-
-                    log.info("Executed monitor {}", monitor.getName());
+                    if (monitorExecutorService.runCheck(monitor.getId()) != null) {
+                        log.debug("Executed monitor {}", monitor.getId());
+                    }
                 }
 
             } catch (Exception e) {

@@ -6,6 +6,7 @@ import com.Project.Devpulse.Models.User;
 import com.Project.Devpulse.Repositories.MonitorCheckRepository;
 import com.Project.Devpulse.Repositories.MonitorRepository;
 import com.Project.Devpulse.Repositories.UserRepository;
+import com.Project.Devpulse.Exceptions.ResourceNotFoundException;
 import jakarta.transaction.Transactional;
 import lombok.*;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ public class MonitorService {
     // Create a new monitor for the authenticated user
     public MonitorResponse create(CreateMonitorRequest request, User user) {
 
+        MonitorExecutorService.monitorUri(request.url());
         Monitor monitor = Monitor.builder()
                 .user(user)
                 .name(request.name())
@@ -33,7 +35,6 @@ public class MonitorService {
                 .intervalSeconds(request.intervalSeconds())
                 .active(true)
                 .build();
-        System.out.println(monitor.toString());
 
         monitor = monitorRepository.save(monitor);
 
@@ -48,14 +49,22 @@ public class MonitorService {
     public MonitorResponse getById(UUID monitorId, User user) {
 
 
-        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId()).orElseThrow();
+        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId()).orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
 
         return mapToResponse(monitor);
     }
 
     public MonitorResponse update(UUID monitorId, UpdateMonitorRequest request, User user) {
 
-        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId()).orElseThrow();
+        Monitor monitor = monitorRepository.findLockedByIdAndUserId(monitorId, user.getId()).orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
+
+        MonitorExecutorService.monitorUri(request.url());
+        if (!monitor.getUrl().equals(request.url())) {
+            monitor.setSslExpiryDate(null);
+            monitor.setSslDaysRemaining(null);
+            monitor.setSslIssuer(null);
+            monitor.setLastCheckedAt(null);
+        }
 
         monitor.setName(request.name());
         monitor.setUrl(request.url());
@@ -95,7 +104,7 @@ public class MonitorService {
 
     public List<MonitorHistoryResponse> getHistory(UUID monitorId, User user) {
 
-        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId()).orElseThrow();
+        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId()).orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
 
         return monitorCheckRepository.findTop100ByMonitorIdOrderByCheckedAtDesc(monitor.getId())
                 .stream()
@@ -112,24 +121,9 @@ public class MonitorService {
     public UptimeResponse getUptime(UUID monitorId, User user) {
 
         Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId())
-                .orElseThrow(() -> new RuntimeException("Monitor not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
 
-        long total = monitorCheckRepository.countByMonitorId(monitor.getId());
-
-        long success = monitorCheckRepository.countByMonitorIdAndHealthyTrue(monitor.getId());
-
-        long failed = monitorCheckRepository.countByMonitorIdAndHealthyFalse(monitor.getId());
-
-        double uptime = total == 0
-                        ? 100.0
-                        : ((double) success / total) * 100.0;
-
-        return UptimeResponse.builder()
-                .uptimePercentage(uptime)
-                .totalChecks(total)
-                .successfulChecks(success)
-                .failedChecks(failed)
-                .build();
+        return getUptime(monitor.getId());
     }
 
     private MonitorResponse mapToResponse(Monitor monitor) {

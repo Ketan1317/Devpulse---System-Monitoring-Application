@@ -1,6 +1,8 @@
 package com.Project.Devpulse.Services;
 
 import com.Project.Devpulse.DTOs.Monitor.CheckResult;
+import com.Project.Devpulse.Exceptions.BadRequestException;
+import com.Project.Devpulse.Exceptions.ResourceNotFoundException;
 import com.Project.Devpulse.Models.Monitoring.Incident;
 import com.Project.Devpulse.Models.Monitoring.Monitor;
 import com.Project.Devpulse.Models.Monitoring.MonitorCheck;
@@ -11,18 +13,24 @@ import com.Project.Devpulse.Repositories.MonitorCheckRepository;
 import com.Project.Devpulse.Repositories.MonitorRepository;
 import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
 
-import javax.net.ssl.HttpsURLConnection;
-import java.net.URL;
-import java.security.cert.Certificate;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
+import org.apache.hc.core5.http.ClassicHttpResponse;
+import org.apache.hc.core5.io.CloseMode;
+import org.apache.hc.core5.io.ModalCloseable;
+import org.apache.hc.core5.net.InetAddressUtils;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.UnknownHostException;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import java.security.cert.X509Certificate;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-
-import java.time.Instant;
 import java.util.UUID;
 
 @Service
@@ -31,79 +39,113 @@ import java.util.UUID;
 public class MonitorExecutorService {
     private final MonitorRepository monitorRepository;
     private final MonitorCheckRepository monitorCheckRepository;
-    private final RestTemplate restTemplate;
+    private final CloseableHttpClient monitorHttpClient;
     private final IncidentRepository incidentRepository;
     private final EmailService emailService;
 
-    public CheckResult execute(Monitor monitor) {
+    private static final int TIMEOUT_MS = 5000;
+    private static final long MAX_RESPONSE_BYTES = 1024 * 1024;
 
-        long start = System.currentTimeMillis();
-
+    static URI monitorUri(String value) {
         try {
-            // Make an HTTP GET request to the monitor's URL and measure latency and response size
-            ResponseEntity<String> response = restTemplate.getForEntity(monitor.getUrl(), String.class);
-
-            long latency = System.currentTimeMillis() - start;
-
-            // Calculate response size in bytes (using the length of the response body as a simple approximation)
-            long size = response.getBody() == null ? 0 : response.getBody().length();
-
-            return CheckResult.builder()
-                    .statusCode(response.getStatusCode().value())
-                    .latencyMs(latency)
-                    .responseSizeBytes(size)
-                    .healthy(response.getStatusCode().is2xxSuccessful())
-                    .build();
-
-        } catch (Exception e) {
-
-            long latency = System.currentTimeMillis() - start;
-
-            return CheckResult.builder()
-                    .statusCode(0)
-                    .latencyMs(latency)
-                    .healthy(false)
-                    .errorMessage(e.getMessage())
-                    .build();
+            URI uri = URI.create(value);
+            if (("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))
+                    && uri.getHost() != null && uri.getRawUserInfo() == null
+                    && uri.getPort() != 0 && uri.getPort() <= 65535) {
+                return uri;
+            }
+        } catch (IllegalArgumentException ignored) {
         }
+        throw new BadRequestException("Monitor URL must be an HTTP or HTTPS address without credentials");
     }
 
-    // This method updates the SSL information for a monitor by connecting to its URL and retrieving the SSL certificate details. It handles both successful retrieval and exceptions that may occur during the process.
-    private void updateSslInfo(Monitor monitor) {
+    public static InetAddress[] publicAddresses(String hostname) throws UnknownHostException {
+        String host = hostname.toLowerCase(Locale.ROOT);
+        if (host.endsWith(".") && !host.contains(":")) {
+            host = host.substring(0, host.length() - 1);
+        }
+        if (host.equals("localhost") || host.endsWith(".localhost") || host.endsWith(".local")
+                || (!host.contains(".") && !host.contains(":"))) {
+            throw new BadRequestException("Monitor destination must be publicly routable");
+        }
+        InetAddress[] addresses = InetAddress.getAllByName(host);
+        for (InetAddress address : addresses) {
+            byte[] bytes = address.getAddress();
+            int first = Byte.toUnsignedInt(bytes[0]);
+            int second = Byte.toUnsignedInt(bytes[1]);
+            boolean reserved = bytes.length == 4
+                    ? first == 0 || first >= 224 || (first == 100 && second >= 64 && second <= 127)
+                        || (first == 192 && second == 0) || (first == 198 && (second == 18 || second == 19))
+                    : (first & 0xe0) != 0x20 || (first == 0x20 && second == 0x02)
+                        || (first == 0x20 && second == 0x01 && bytes[2] == 0 && bytes[3] == 0);
+            if (reserved || address.isAnyLocalAddress() || address.isLoopbackAddress()
+                    || address.isLinkLocalAddress() || address.isSiteLocalAddress() || address.isMulticastAddress()) {
+                throw new BadRequestException("Monitor destination must be publicly routable");
+            }
+        }
+        return addresses;
+    }
+
+    public CheckResult execute(Monitor monitor) {
+        long start = System.nanoTime();
+        int statusCode = 0;
+        ClassicHttpResponse response = null;
+        monitor.setSslExpiryDate(null);
+        monitor.setSslDaysRemaining(null);
+        monitor.setSslIssuer(null);
 
         try {
+            URI uri = monitorUri(monitor.getUrl());
+            String host = uri.getHost();
+            if (host.startsWith("[") || InetAddressUtils.isIPv4Address(host)) {
+                publicAddresses(host);
+            }
 
-            URL url = new URL(monitor.getUrl());
+            HttpClientContext context = HttpClientContext.create();
+            response = monitorHttpClient.executeOpen(null, new HttpGet(uri), context);
+            statusCode = response.getCode();
+            var sslSession = context.getSSLSession();
+            if (sslSession != null && sslSession.getPeerCertificates()[0] instanceof X509Certificate cert) {
+                Instant expiry = cert.getNotAfter().toInstant();
+                String issuer = cert.getIssuerX500Principal().getName();
+                monitor.setSslExpiryDate(expiry);
+                monitor.setSslDaysRemaining(ChronoUnit.DAYS.between(Instant.now(), expiry));
+                monitor.setSslIssuer(issuer.substring(0, Math.min(issuer.length(), 255)));
+            }
 
-            // Open an HTTPS connection to the URL and retrieve the server's SSL certificate
-            HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
+            long size = 0;
+            boolean healthy = statusCode >= 200 && statusCode < 300;
+            if (healthy && response.getEntity() != null) {
+                var body = response.getEntity().getContent();
+                byte[] buffer = new byte[8192];
+                int read;
+                while (size < MAX_RESPONSE_BYTES
+                        && (read = body.read(buffer, 0, (int) Math.min(buffer.length, MAX_RESPONSE_BYTES - size))) != -1) {
+                    size += read;
+                    if (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) > TIMEOUT_MS) {
+                        throw new IOException("Monitor response timed out");
+                    }
+                }
+            }
 
-            connection.connect();
-
-            Certificate[] certificates = connection.getServerCertificates();
-
-            X509Certificate cert = (X509Certificate) certificates[0];
-
-            Instant expiryDate = cert.getNotAfter().toInstant();
-
-            // Calculate the number of days remaining until the SSL certificate expires
-            long daysRemaining = ChronoUnit.DAYS.between(Instant.now(), expiryDate);
-
-            monitor.setSslExpiryDate(expiryDate);
-            monitor.setSslDaysRemaining((long) daysRemaining);
-            monitor.setSslIssuer(cert.getIssuerX500Principal().getName());
-
-            monitorRepository.save(monitor);
-
-            connection.disconnect();
-
-        } catch (Exception e) {
-
-            monitor.setSslExpiryDate(null);
-            monitor.setSslDaysRemaining(null);
-            monitor.setSslIssuer(null);
-
-            monitorRepository.save(monitor);
+            return CheckResult.builder()
+                    .statusCode(statusCode)
+                    .latencyMs(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+                    .responseSizeBytes(size)
+                    .healthy(healthy)
+                    .errorMessage(healthy ? null : "HTTP " + statusCode)
+                    .build();
+        } catch (IOException | BadRequestException e) {
+            return CheckResult.builder()
+                    .statusCode(Math.max(0, statusCode))
+                    .latencyMs(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start))
+                    .healthy(false)
+                    .errorMessage(e instanceof BadRequestException ? e.getMessage() : "Monitor request failed")
+                    .build();
+        } finally {
+            if (response instanceof ModalCloseable closeable) {
+                closeable.close(CloseMode.IMMEDIATE);
+            }
         }
     }
 
@@ -111,8 +153,8 @@ public class MonitorExecutorService {
     @Transactional
     public MonitorCheck runCheck(UUID monitorId, User user) {
 
-        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId())
-                .orElseThrow(() -> new RuntimeException("Monitor not found"));
+        Monitor monitor = monitorRepository.findLockedByIdAndUserId(monitorId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
 
         return executeMonitor(monitor);
     }
@@ -120,15 +162,15 @@ public class MonitorExecutorService {
     // This method is for Scheduler, It runs a check on a monitor by its ID. It retrieves the monitor, executes the check, and returns the result. This method is transactional to ensure that all database operations are completed successfully or rolled back in case of an error.
     @Transactional
     public MonitorCheck runCheck(UUID monitorId) {
-        Monitor monitor = monitorRepository.findById(monitorId).orElseThrow(() -> new RuntimeException("Monitor not found"));
+        Monitor monitor = monitorRepository.findLockedById(monitorId).orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
+        if (!monitor.getActive() || (monitor.getLastCheckedAt() != null
+                && Instant.now().isBefore(monitor.getLastCheckedAt().plusSeconds(monitor.getIntervalSeconds())))) {
+            return null;
+        }
         return executeMonitor(monitor);
     }
 
     private MonitorCheck executeMonitor(Monitor monitor) {
-
-        if (monitor.getUrl().startsWith("https://")) {
-            updateSslInfo(monitor);
-        }
 
         CheckResult result = execute(monitor);
 
@@ -158,7 +200,7 @@ public class MonitorExecutorService {
 
         if (!check.getHealthy()) {
 
-            boolean openIncidentExists = incidentRepository.findByMonitorIdAndStatus(monitor.getId(), IncidentStatus.OPEN).isPresent();
+            boolean openIncidentExists = incidentRepository.existsByMonitorIdAndStatus(monitor.getId(), IncidentStatus.OPEN);
 
             if (!openIncidentExists) {
 
@@ -197,13 +239,9 @@ public class MonitorExecutorService {
 
         } else {
 
-            incidentRepository.findByMonitorIdAndStatus(monitor.getId(), IncidentStatus.OPEN).ifPresent(incident -> {
-
-                        incident.setStatus(IncidentStatus.RESOLVED);
-
-                        incident.setResolvedAt(Instant.now());
-
-                        incidentRepository.save(incident);
+            incidentRepository.findFirstByMonitorIdAndStatusOrderByStartedAtAsc(monitor.getId(), IncidentStatus.OPEN).ifPresent(incident -> {
+                        Instant resolvedAt = Instant.now();
+                        incidentRepository.resolveOpenIncidents(monitor.getId(), IncidentStatus.OPEN, IncidentStatus.RESOLVED, resolvedAt);
 
                         // SEND RECOVERY ALERT
                         emailService.sendAlert(monitor.getUser().getEmail(),
@@ -226,7 +264,7 @@ public class MonitorExecutorService {
                                                 monitor.getName(),
                                                 monitor.getUrl(),
                                                 incident.getStartedAt(),
-                                                incident.getResolvedAt()
+                                                resolvedAt
                                         )
                         );
                     });

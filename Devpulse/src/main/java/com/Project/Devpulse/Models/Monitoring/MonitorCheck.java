@@ -1,5 +1,6 @@
 package com.Project.Devpulse.Models.Monitoring;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -22,6 +23,7 @@ public class MonitorCheck {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "monitor_id", nullable = false)
+    @JsonIgnore
     private Monitor monitor;
 
     @Column(nullable = false)

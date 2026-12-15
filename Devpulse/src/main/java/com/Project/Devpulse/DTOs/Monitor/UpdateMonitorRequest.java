@@ -1,20 +1,21 @@
 package com.Project.Devpulse.DTOs.Monitor;
 
 import com.Project.Devpulse.Models.Monitoring.Types.MonitorType;
+import jakarta.validation.constraints.*;
 import lombok.Builder;
 
 @Builder
 public record UpdateMonitorRequest(
 
-        String name,
+        @NotBlank @Size(max = 100) String name,
 
-        String url,
+        @NotBlank @Size(max = 500) String url,
 
-        MonitorType type,
+        @NotNull MonitorType type,
 
-        Integer intervalSeconds,
+        @NotNull @Min(30) Integer intervalSeconds,
 
-        Boolean active
+        @NotNull Boolean active
 
 ) {
 }
