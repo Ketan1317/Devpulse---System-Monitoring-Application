@@ -61,6 +61,7 @@ public class SecurityConfiguration {
 
                 // VERY IMPORTANT
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
 
                 .requestMatchers(
                     "/api/auth/**",
