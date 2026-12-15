@@ -27,7 +27,7 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
   }
   if (status === 429) return "Too many requests. Please try again shortly.";
   if (status === 502 || status === 503 || status === 504) {
-    return "The service is temporarily unavailable. Please try again shortly.";
+    return "The service is temporarily unavailable...Please try again shortly.";
   }
   return fallback;
 }
