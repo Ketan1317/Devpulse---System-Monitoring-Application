@@ -20,7 +20,6 @@ public class IncidentController {
     public ResponseEntity<?> getIncidents(Authentication authentication) {
 
         User user = (User) authentication.getPrincipal();
-        System.out.println("User ID: " + user.getId());
         return ResponseEntity.ok(incidentService.getIncidents(user.getId())
         );
     }

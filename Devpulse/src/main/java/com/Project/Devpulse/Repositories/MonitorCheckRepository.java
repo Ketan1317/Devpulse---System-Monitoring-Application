@@ -39,6 +39,23 @@ public interface MonitorCheckRepository extends JpaRepository<MonitorCheck, UUID
             @Param("monitorId") UUID monitorId
     );
 
+    @Query("""
+            SELECT mc.monitor.id AS monitorId, COUNT(mc.id) AS checks,
+                   SUM(CASE WHEN mc.healthy = true THEN 1 ELSE 0 END) AS successes,
+                   SUM(mc.latencyMs) AS latencyTotal
+            FROM MonitorCheck mc
+            WHERE mc.monitor.user.id = :userId
+            GROUP BY mc.monitor.id
+            """)
+    List<CheckTotals> summarizeByUserId(@Param("userId") UUID userId);
+
+    interface CheckTotals {
+        UUID getMonitorId();
+        long getChecks();
+        long getSuccesses();
+        long getLatencyTotal();
+    }
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM MonitorCheck mc WHERE mc.monitor.id = :monitorId")
     void deleteByMonitorId(@Param("monitorId") UUID monitorId);
