@@ -88,6 +88,7 @@ public class SecurityConfiguration {
 
             .oauth2Login(oauth ->
                 oauth.successHandler(oAuth2SuccessHandler)
+                        .failureHandler(oAuth2SuccessHandler::onAuthenticationFailure)
             )
 
             .addFilterBefore(

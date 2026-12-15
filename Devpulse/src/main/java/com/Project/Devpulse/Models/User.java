@@ -10,7 +10,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "users")
+@Table(name = "users", uniqueConstraints = @UniqueConstraint(
+        name = "uk_users_provider_subject", columnNames = {"provider", "provider_subject"}))
 @Getter
 @Setter
 @Builder
@@ -45,6 +46,10 @@ public class User {
     @Enumerated(EnumType.STRING)
     @Builder.Default
     private Provider provider = Provider.LOCAL;
+
+    @JsonIgnore
+    @Column(name = "provider_subject")
+    private String providerSubject;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
