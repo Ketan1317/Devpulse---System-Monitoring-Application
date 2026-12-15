@@ -1,11 +1,17 @@
 import { useState } from "react";
-import { registerUser } from "@/api/authApi";
+import { loginUser, registerUser } from "@/api/authApi";
 import { useNavigate, Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Eye, EyeOff } from "lucide-react";
+import { useAuth } from "@/context/authContext";
+import { LoaderCircle } from "lucide-react";
+import { apiErrorMessage } from "@/api/errorMessage";
+import { AuthShell, PasswordField } from "@/components/auth-form";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 export default function Register() {
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const [formData, setFormData] = useState({
     fullName: "",
@@ -15,114 +21,42 @@ export default function Register() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string>();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLoading(true);
+    setErrorMessage(undefined);
 
+    let accountCreated = false;
     try {
       await registerUser(formData);
-      toast.success("Account created successfully! Please login.");
-      navigate("/login");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (error: any) {
-      const message = error.response?.data?.message || "Registration failed";
-      toast.error(message);
-      console.error(error);
+      accountCreated = true;
+      const { data } = await loginUser({ email: formData.email, password: formData.password });
+      login(data);
+      toast.success("Welcome to DevPulse");
+      navigate("/dashboard", { replace: true });
+    } catch (error) {
+      if (accountCreated) {
+        toast.error("Your account was created. Please sign in to continue.");
+        navigate("/login", { replace: true });
+      } else {
+        setErrorMessage(apiErrorMessage(error, "Could not create the account."));
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-6">
-      <div className="w-full max-w-md">
-        {/* Logo */}
-        <div className="flex justify-center mb-8">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-emerald-500 rounded-2xl flex items-center justify-center">
-              <span className="text-3xl font-bold text-black">D</span>
-            </div>
-            <h1 className="text-4xl font-bold text-white tracking-tighter">DevPulse</h1>
-          </div>
-        </div>
-
-        <div className="bg-zinc-900 border border-white/10 rounded-3xl p-10 shadow-2xl">
-          <h2 className="text-3xl font-semibold mb-2">Create your account</h2>
-          <p className="text-gray-400 mb-8">Start monitoring your services in minutes</p>
-
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div>
-              <input
-                type="text"
-                placeholder="Username"
-                value={formData.fullName}
-                onChange={(e) =>
-                  setFormData({ ...formData, fullName: e.target.value })
-                }
-                className="w-full bg-zinc-950 border border-white/10 focus:border-emerald-500 rounded-2xl px-5 py-4 outline-none transition-colors"
-                required
-              />
-            </div>
-
-            <div>
-              <input
-                type="email"
-                placeholder="Email address"
-                value={formData.email}
-                onChange={(e) =>
-                  setFormData({ ...formData, email: e.target.value })
-                }
-                className="w-full bg-zinc-950 border border-white/10 focus:border-emerald-500 rounded-2xl px-5 py-4 outline-none transition-colors"
-                required
-              />
-            </div>
-
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Create password"
-                value={formData.password}
-                onChange={(e) =>
-                  setFormData({ ...formData, password: e.target.value })
-                }
-                className="w-full bg-zinc-950 border border-white/10 focus:border-emerald-500 rounded-2xl px-5 py-4 outline-none transition-colors"
-                required
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-5 top-4 text-gray-400 hover:text-white transition-colors"
-              >
-                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-              </button>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-emerald-600/70 text-black font-semibold py-4 rounded-2xl transition-all duration-200"
-            >
-              {loading ? "Creating account..." : "Create Account"}
-            </button>
-          </form>
-
-          <p className="text-center mt-8 text-gray-400">
-            Already have an account?{" "}
-            <Link
-              to="/login"
-              className="text-emerald-400 hover:underline font-medium"
-            >
-              Sign in
-            </Link>
-          </p>
-        </div>
-
-        {/* Optional footer note */}
-        <p className="text-center text-xs text-gray-500 mt-8">
-          By creating an account, you agree to our Terms and Privacy Policy
-        </p>
-      </div>
-    </div>
-  );
+  return <AuthShell title="Create your account" description="Set up your DevPulse monitoring workspace."
+    footer={<>Already have an account? <Link className="font-medium text-foreground underline underline-offset-4" to="/login">Sign in</Link></>}>
+    <form onSubmit={handleSubmit} className="grid gap-4">
+      <div className="field"><label htmlFor="auth-name">Full name</label><Input id="auth-name" className="h-10 bg-background" autoComplete="name" placeholder="Alex Morgan" value={formData.fullName} onChange={(event) => setFormData({ ...formData, fullName: event.target.value })} required /></div>
+      <div className="field"><label htmlFor="auth-email">Email address</label><Input id="auth-email" className="h-10 bg-background" type="email" autoComplete="email" placeholder="you@example.com" value={formData.email} onChange={(event) => setFormData({ ...formData, email: event.target.value })} required /></div>
+      <PasswordField value={formData.password} onChange={(password) => setFormData({ ...formData, password })} shown={showPassword} toggle={() => setShowPassword(!showPassword)} isNew />
+      <p className="label-muted -mt-2 text-xs">Use at least 8 characters.</p>
+      {errorMessage && <p role="alert" className="text-sm text-[var(--danger)]">{errorMessage}</p>}
+      <Button size="lg" type="submit" className="mt-1 h-10 w-full" disabled={loading}>{loading && <LoaderCircle className="animate-spin" aria-hidden />}{loading ? "Creating account…" : "Create account"}</Button>
+    </form>
+  </AuthShell>;
 }
