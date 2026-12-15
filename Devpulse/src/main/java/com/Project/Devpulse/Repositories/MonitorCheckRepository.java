@@ -3,6 +3,7 @@ package com.Project.Devpulse.Repositories;
 import com.Project.Devpulse.Models.Monitoring.MonitorCheck;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
@@ -37,6 +38,10 @@ public interface MonitorCheckRepository extends JpaRepository<MonitorCheck, UUID
     Double getAverageLatency(
             @Param("monitorId") UUID monitorId
     );
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM MonitorCheck mc WHERE mc.monitor.id = :monitorId")
+    void deleteByMonitorId(@Param("monitorId") UUID monitorId);
 
     long countByMonitorIdAndHealthyFalse(UUID monitorId);
     long countByMonitorUserIdAndHealthyTrue(UUID userId);

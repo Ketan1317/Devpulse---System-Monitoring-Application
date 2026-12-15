@@ -5,7 +5,7 @@ import com.Project.Devpulse.Models.Monitoring.Monitor;
 import com.Project.Devpulse.Models.User;
 import com.Project.Devpulse.Repositories.MonitorCheckRepository;
 import com.Project.Devpulse.Repositories.MonitorRepository;
-import com.Project.Devpulse.Repositories.UserRepository;
+import com.Project.Devpulse.Repositories.AIInsightRepository;
 import com.Project.Devpulse.Exceptions.ResourceNotFoundException;
 import jakarta.transaction.Transactional;
 import lombok.*;
@@ -20,7 +20,7 @@ import java.util.UUID;
 public class MonitorService {
 
     private final MonitorRepository monitorRepository;
-    private final UserRepository userRepository;
+    private final AIInsightRepository aiInsightRepository;
     private final MonitorCheckRepository monitorCheckRepository;
 
     // Create a new monitor for the authenticated user
@@ -77,9 +77,11 @@ public class MonitorService {
 
     public void delete(UUID monitorId, User user) {
 
-        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId()).orElseThrow();
+        monitorRepository.findLockedByIdAndUserId(monitorId, user.getId()).orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
 
-        monitorRepository.delete(monitor);
+        aiInsightRepository.deleteByMonitorId(monitorId);
+        monitorCheckRepository.deleteByMonitorId(monitorId);
+        monitorRepository.deleteById(monitorId);
     }
 
     public UptimeResponse getUptime(UUID monitorId) {
