@@ -7,7 +7,7 @@ export interface MonitorSummary {
   status: "UP" | "DOWN";
   uptime: number;
   avgLatency: number;
-  lastCheckedAt: string;
+  lastCheckedAt: string | null;
   incidentsCount: number;
 }
 

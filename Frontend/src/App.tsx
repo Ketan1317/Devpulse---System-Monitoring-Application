@@ -1,8 +1,8 @@
+import { lazy, Suspense } from "react"
 import { Routes, Route, Navigate } from "react-router-dom"
 
 import Login from "@/pages/Login"
 import Register from "@/pages/Register"
-import Dashboard from "@/pages/Dashboard"
 import AIInsights from "@/pages/AIInsights"
 import Monitors from "@/pages/Monitors"
 import CreateMonitor from "@/pages/CreateMonitor"
@@ -13,9 +13,12 @@ import Settings from "@/pages/Settings"
 import { StatePanel } from "@/components/workspace"
 import { Button } from "@/components/ui/button"
 import { Link } from "react-router-dom"
+import { MonitorLoading, OverviewLoading } from "@/components/route-loading"
 import ProtectedRoute from "@/routes/ProtectedRoute"
 import DashboardLayout from "./components/DashboardLayout"
-import MonitorDetails from "./pages/MonitorDetails"
+
+const Dashboard = lazy(() => import("@/pages/Dashboard"))
+const MonitorDetails = lazy(() => import("./pages/MonitorDetails"))
 
 function App() {
   return (
@@ -32,10 +35,10 @@ function App() {
         {/* Protected Routes */}
         <Route element={<ProtectedRoute />}>
           <Route element={<DashboardLayout />}>
-            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/dashboard" element={<Suspense fallback={<OverviewLoading />}><Dashboard /></Suspense>} />
             <Route path="/ai-insights" element={<AIInsights />} />
             <Route path="/monitors" element={<Monitors />} />
-            <Route path="/monitors/:id" element={<MonitorDetails />} />
+            <Route path="/monitors/:id" element={<Suspense fallback={<MonitorLoading />}><MonitorDetails /></Suspense>} />
             <Route path="/monitors/create" element={<CreateMonitor />} />
             <Route path="/incidents" element={<Incidents />} />
             <Route path="/monitor-checks" element={<MonitorChecks />} />
