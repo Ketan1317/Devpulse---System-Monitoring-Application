@@ -1,6 +1,7 @@
 package com.Project.Devpulse.Models;
 
 import com.Project.Devpulse.Models.Monitoring.Monitor;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -22,6 +23,7 @@ public class AIInsight {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "monitor_id")
+    @JsonIgnore
     private Monitor monitor;
 
     @Column(columnDefinition = "TEXT")

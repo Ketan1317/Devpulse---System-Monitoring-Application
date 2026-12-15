@@ -2,6 +2,8 @@ package com.Project.Devpulse.Services;
 
 import com.Project.Devpulse.DTOs.Analytics.AIInsightResponse;
 import com.Project.Devpulse.Models.AIInsight;
+import com.Project.Devpulse.Models.User;
+import com.Project.Devpulse.Exceptions.ResourceNotFoundException;
 import com.Project.Devpulse.Models.Monitoring.Monitor;
 import com.Project.Devpulse.Models.Monitoring.MonitorCheck;
 import com.Project.Devpulse.Repositories.AIInsightRepository;
@@ -30,9 +32,10 @@ public class AIInsightService {
 
 
     @Transactional
-    public AIInsight generateAndSave(UUID monitorId) {
+    public AIInsight generateAndSave(UUID monitorId, User user) {
 
-        Monitor monitor = monitorRepository.findById(monitorId).orElseThrow(() -> new RuntimeException("Monitor not found"));
+        Monitor monitor = monitorRepository.findByIdAndUserId(monitorId, user.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Monitor not found"));
 
         double uptime = monitorService.getUptime(monitorId).getUptimePercentage();
 
@@ -45,10 +48,8 @@ public class AIInsightService {
         List<MonitorCheck> checks = monitorCheckRepository.findTop100ByMonitorIdOrderByCheckedAtDesc(monitorId);
 
         String history = buildHistory(checks);
-        System.out.println("History: " + history); // Debugging line to check the history content
 
         AIInsightResponse response = chatService.generateMonitorInsight(monitor, uptime, avgLatency, incidents,history);
-        System.out.println("AI Insight Response: " + response); // Debugging line to check the AI response
         String causes = response.getPossibleCause() == null
                 ? ""
                 : "• " + String.join("\n• ", response.getPossibleCause());
