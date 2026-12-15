@@ -1,0 +1,57 @@
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-devpulse}
+      MYSQL_USER: ${MYSQL_USER:-devpulse}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD for local MySQL}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD for local MySQL}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP -h 127.0.0.1 -u \"$$MYSQL_USER\" -D \"$$MYSQL_DATABASE\" -Nse 'SELECT 1' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      start_period: 30s
+      retries: 20
+
+  backend:
+    build:
+      context: ./Devpulse
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://db:3306/${MYSQL_DATABASE:-devpulse}?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=4000&socketTimeout=10000
+      DB_USERNAME: ${MYSQL_USER:-devpulse}
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD for local MySQL}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET for DevPulse}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-local-gemini-placeholder}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-local-google-placeholder}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-local-google-placeholder}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-local-github-placeholder}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-local-github-placeholder}
+      GOOGLE_REDIRECT_URI: http://localhost:${BACKEND_PORT:-8080}/login/oauth2/code/google
+      GITHUB_REDIRECT_URI: http://localhost:${BACKEND_PORT:-8080}/login/oauth2/code/github
+      FRONTEND_URL: http://localhost:${FRONTEND_PORT:-5173}
+      FRONTEND_SUCCESS_URL: http://localhost:${FRONTEND_PORT:-5173}/auth/success
+      FRONTEND_FAILED_URL: http://localhost:${FRONTEND_PORT:-5173}/auth/failure
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+
+  frontend:
+    build:
+      context: ./Frontend
+      args:
+        VITE_BACKEND_URL: http://localhost:${BACKEND_PORT:-8080}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-5173}:8080"
+
+volumes:
+  mysql_data:

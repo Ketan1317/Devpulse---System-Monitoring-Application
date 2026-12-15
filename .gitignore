@@ -67,6 +67,7 @@ backend/Thumbs.db
 # Environment files
 .env
 .env.*
+!.env.example
 
 # IntelliJ
 .idea/

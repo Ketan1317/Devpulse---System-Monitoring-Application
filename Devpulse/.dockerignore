@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!pom.xml
+!src/
+!src/**
+**/.env*
+**/*.env
+**/.devpulse-local.properties
+**/application-local.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
