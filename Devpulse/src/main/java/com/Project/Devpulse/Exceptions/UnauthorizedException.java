@@ -6,7 +6,7 @@ public class UnauthorizedException extends RuntimeException {
     }
 
     public UnauthorizedException() {
-        super("Unauthorized");
+        super("Please sign in to continue.");
     }
 }
 

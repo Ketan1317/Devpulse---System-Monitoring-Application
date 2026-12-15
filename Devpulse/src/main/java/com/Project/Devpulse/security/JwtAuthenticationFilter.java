@@ -1,6 +1,5 @@
 package com.Project.Devpulse.security;
 
-import com.Project.Devpulse.Models.User;
 import com.Project.Devpulse.Repositories.UserRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
@@ -9,23 +8,32 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.io.IOException;
 import java.util.Collections;
 import java.util.UUID;
 
 @Component
-@RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
+    private final HandlerExceptionResolver errors;
+
+    public JwtAuthenticationFilter(JwtService jwtService, UserRepository userRepository,
+            @Lazy @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
+        this.jwtService = jwtService;
+        this.userRepository = userRepository;
+        this.errors = errors;
+    }
 
     @Override
 protected void doFilterInternal(
@@ -56,9 +64,8 @@ protected void doFilterInternal(
 
         try {
 
-            if (jwtService.isAccessToken(token)) {
-
-                Jws<Claims> parsedToken = jwtService.parse(token);
+            Jws<Claims> parsedToken = jwtService.parse(token);
+            if ("access".equals(parsedToken.getPayload().get("typ", String.class))) {
 
                 String userId = parsedToken.getPayload().getSubject();
 
@@ -90,7 +97,11 @@ protected void doFilterInternal(
                 });
             }
 
-        } catch (JwtException ignored) {
+        } catch (JwtException | IllegalArgumentException ignored) {
+            // Invalid bearer credentials are handled by the authentication entry point.
+        } catch (RuntimeException failure) {
+            errors.resolveException(request, response, null, failure);
+            return;
         }
     }
 

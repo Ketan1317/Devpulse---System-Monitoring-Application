@@ -1,8 +1,10 @@
 package com.Project.Devpulse.Config;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -12,11 +14,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import com.Project.Devpulse.Services.OAuth2SuccessHandler;
 import com.Project.Devpulse.security.JwtAuthenticationFilter;
 
-import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 
 @Configuration
@@ -41,7 +43,7 @@ public class SecurityConfiguration {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http
+            HttpSecurity http, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors
     ) throws Exception {
 
         http
@@ -64,8 +66,8 @@ public class SecurityConfiguration {
                     "/api/auth/**",
                     "/swagger-ui/**",
                     "/v3/api-docs/**",
-                    "/api/monitors",
-                    "/api/monitors/**"
+                    "/oauth2/authorization/**",
+                    "/login/oauth2/code/**"
                 ).permitAll()
 
                 .anyRequest().authenticated()
@@ -73,16 +75,14 @@ public class SecurityConfiguration {
 
             .exceptionHandling(ex -> ex
                 .authenticationEntryPoint(
-                    (request, response, authException) ->
-                        response.setStatus(
-                            HttpServletResponse.SC_UNAUTHORIZED
-                        )
+                    (request, response, authException) -> {
+                        response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+                        errors.resolveException(request, response, null, authException);
+                    }
                 )
                 .accessDeniedHandler(
                     (request, response, accessDeniedException) ->
-                        response.setStatus(
-                            HttpServletResponse.SC_FORBIDDEN
-                        )
+                        errors.resolveException(request, response, null, accessDeniedException)
                 )
             )
 
