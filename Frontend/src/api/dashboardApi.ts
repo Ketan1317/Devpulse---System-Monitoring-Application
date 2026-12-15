@@ -21,5 +21,5 @@ export interface DashboardResponse {
   monitors: MonitorSummary[];
 }
 
-export const getDashboard = () =>
-  api.get<DashboardResponse>("/dashboard");
+export const getDashboard = (signal?: AbortSignal) =>
+  api.get<DashboardResponse>("/dashboard", { signal });

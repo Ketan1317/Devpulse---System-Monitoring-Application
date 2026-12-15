@@ -9,6 +9,6 @@ export interface UserProfile {
   createdAt: string;
 }
 
-export const getProfile = () => {
-  return api.get<UserProfile>("/me");
+export const getProfile = (signal?: AbortSignal) => {
+  return api.get<UserProfile>("/me", { signal });
 };
