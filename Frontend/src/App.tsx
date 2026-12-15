@@ -10,13 +10,16 @@ import Incidents from "@/pages/Incidents"
 import MonitorChecks from "@/pages/MonitorChecks"
 import Settings from "@/pages/Settings"
 
+import { StatePanel } from "@/components/workspace"
+import { Button } from "@/components/ui/button"
+import { Link } from "react-router-dom"
 import ProtectedRoute from "@/routes/ProtectedRoute"
 import DashboardLayout from "./components/DashboardLayout"
 import MonitorDetails from "./pages/MonitorDetails"
 
 function App() {
   return (
-    <div className="min-h-screen bg-black text-white">
+    <div className="min-h-screen bg-background text-foreground">
       <Routes>
         {/* Public Routes */}
         <Route path="/" element={<Navigate to="/login" replace />} />
@@ -42,9 +45,7 @@ function App() {
         <Route
           path="*"
           element={
-            <div className="flex min-h-screen items-center justify-center">
-              <h1 className="text-2xl font-bold">404 - Page Not Found</h1>
-            </div>
+            <main className="grid min-h-screen place-items-center p-4"><div className="w-full max-w-md"><StatePanel title="Page not found" description="Check the address or return to DevPulse." action={<Button asChild><Link to="/dashboard">Go to overview</Link></Button>} /></div></main>
           }
         />
       </Routes>
