@@ -1,0 +1,45 @@
+name: DevPulse keep-alive
+
+on:
+  schedule:
+    # Together these cover every fifth minute without coincident triggers.
+    - cron: '2 * * * *'
+    - cron: '32 * * * *'
+    - cron: '17,47 * * * *'
+    - cron: '7,12,22,27,37,42,52,57 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (vars.KEEP_ALIVE_ENABLED == 'true' && (
+        (vars.KEEP_ALIVE_INTERVAL_MINUTES || '5') == '5' ||
+        (vars.KEEP_ALIVE_INTERVAL_MINUTES == '15' && github.event.schedule != '7,12,22,27,37,42,52,57 * * * *') ||
+        (vars.KEEP_ALIVE_INTERVAL_MINUTES == '30' && (github.event.schedule == '2 * * * *' || github.event.schedule == '32 * * * *')) ||
+        (vars.KEEP_ALIVE_INTERVAL_MINUTES == '60' && github.event.schedule == '2 * * * *')
+      ))
+    concurrency:
+      group: devpulse-keep-alive
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Probe backend and database
+        env:
+          KEEP_ALIVE_HEALTH_URL: ${{ vars.KEEP_ALIVE_HEALTH_URL }}
+          KEEP_ALIVE_HTTP_TIMEOUT_SECONDS: ${{ vars.KEEP_ALIVE_HTTP_TIMEOUT_SECONDS }}
+          KEEP_ALIVE_DB_TIMEOUT_SECONDS: ${{ vars.KEEP_ALIVE_DB_TIMEOUT_SECONDS }}
+          KEEP_ALIVE_RETRIES: ${{ vars.KEEP_ALIVE_RETRIES }}
+          KEEP_ALIVE_DB_HOST: ${{ secrets.KEEP_ALIVE_DB_HOST }}
+          KEEP_ALIVE_DB_PORT: ${{ vars.KEEP_ALIVE_DB_PORT }}
+          KEEP_ALIVE_DB_USER: ${{ secrets.KEEP_ALIVE_DB_USER }}
+          KEEP_ALIVE_DB_PASSWORD: ${{ secrets.KEEP_ALIVE_DB_PASSWORD }}
+          KEEP_ALIVE_DB_CA_PEM: ${{ secrets.KEEP_ALIVE_DB_CA_PEM }}
+        run: python3 scripts/keep_alive.py
