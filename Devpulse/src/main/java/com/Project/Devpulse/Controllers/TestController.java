@@ -2,7 +2,6 @@ package com.Project.Devpulse.Controllers;
 
 import com.Project.Devpulse.DTOs.User.UserProfileResponse;
 import com.Project.Devpulse.Models.User;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,7 +30,7 @@ public class TestController {
     }
 
     @GetMapping("/whoami")
-    public Object whoAmI(Authentication authentication) {
-        return authentication.getPrincipal();
+    public UserProfileResponse whoAmI(@AuthenticationPrincipal User user) {
+        return me(user);
     }
 }

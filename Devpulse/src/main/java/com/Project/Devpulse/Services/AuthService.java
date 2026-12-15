@@ -2,6 +2,10 @@ package com.Project.Devpulse.Services;
 
 import com.Project.Devpulse.DTOs.User.LoginResponse;
 import com.Project.Devpulse.DTOs.User.RegisterRequest;
+import com.Project.Devpulse.Exceptions.ApiRequestException;
+import com.Project.Devpulse.Exceptions.BadRequestException;
+import com.Project.Devpulse.Exceptions.UnauthorizedException;
+import com.Project.Devpulse.Models.Provider;
 import com.Project.Devpulse.Models.RefreshToken;
 import com.Project.Devpulse.Models.User;
 import com.Project.Devpulse.Repositories.RefreshTokenRepository;
@@ -12,9 +16,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 
 @Service
@@ -33,8 +41,12 @@ public class AuthService {
 
     public void register(RegisterRequest req) {
 
+        if (req.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new BadRequestException("Password must be at most 72 bytes");
+        }
+
         if (userRepository.existsByEmail(req.email())) {
-            throw new RuntimeException("Email already exists");
+            throw new ApiRequestException(HttpStatus.CONFLICT, "An account already exists for this email.");
         }
 
         User user = User.builder()
@@ -49,25 +61,23 @@ public class AuthService {
 
     public LoginResponse login(String email, String password, HttpServletResponse response) {
 
-        User user = userRepository.findByEmail(email).orElseThrow(() -> new RuntimeException("Invalid credentials"));
-        System.out.println(user);
+        User user = userRepository.findByEmail(email).orElseThrow(() -> new UnauthorizedException("Incorrect email or password."));
 
-        if (!passwordEncoder.matches(password, user.getPassword())) {
-            throw new RuntimeException("Invalid credentials");
+        if (!user.isActive() || (user.getProvider() != null && user.getProvider() != Provider.LOCAL)
+                || password.getBytes(StandardCharsets.UTF_8).length > 72
+                || !passwordEncoder.matches(password, user.getPassword())) {
+            throw new UnauthorizedException("Incorrect email or password.");
         }
 
         String accessToken = jwtService.generateJwtToken(user);
-        System.out.println("Generated access token: " + accessToken);
 
         RefreshToken refreshToken = refreshTokenService.create(user);
-        System.out.println("Generated refresh token: " + refreshToken);
 
         cookieService.attachRefreshTokenToCookie(
                 refreshToken.getJti(),
                 response,
                 (int) jwtService.getRefreshExpirationTime()
         );
-        System.out.println("Attached refresh token to cookie: " + refreshToken.getJti());
         return new LoginResponse(
                 accessToken,
                 jwtService.getExpirationTime(),
@@ -75,21 +85,25 @@ public class AuthService {
         );
     }
 
+    @Transactional
     public LoginResponse refresh(HttpServletRequest request, HttpServletResponse response) {
 
         String refreshTokenValue = extractRefreshToken(request);
 
-        RefreshToken refreshToken = refreshTokenRepository.findByJti(refreshTokenValue).orElseThrow(() -> new RuntimeException("Invalid refresh token"));
+        RefreshToken refreshToken = refreshTokenRepository.findByJti(refreshTokenValue).orElseThrow(UnauthorizedException::new);
 
         if (refreshToken.isRevoked()) {
-            throw new RuntimeException("Refresh token revoked");
+            throw new UnauthorizedException();
         }
 
         if (refreshToken.getExpiresAt().isBefore(Instant.now())) {
-            throw new RuntimeException("Refresh token expired");
+            throw new UnauthorizedException();
         }
 
         User user = refreshToken.getUser();
+        if (!user.isActive()) {
+            throw new UnauthorizedException();
+        }
 
         refreshToken.setRevoked(true);
         refreshTokenRepository.save(refreshToken);
@@ -107,6 +121,7 @@ public class AuthService {
         return new LoginResponse(accessToken, jwtService.getExpirationTime(), "Bearer");
     }
 
+    @Transactional
     public void logout(HttpServletRequest request, HttpServletResponse response) {
 
         try {
@@ -115,7 +130,7 @@ public class AuthService {
             refreshTokenRepository.findByJti(refreshTokenValue).ifPresent(token -> {token.setRevoked(true);
                 refreshTokenRepository.save(token);});
 
-        } catch (Exception ignored) {
+        } catch (UnauthorizedException ignored) {
 
         }
 
@@ -127,7 +142,7 @@ public class AuthService {
     ) {
 
         if (request.getCookies() == null) {
-            throw new RuntimeException("Refresh token missing");
+            throw new UnauthorizedException();
         }
 
         for (Cookie cookie : request.getCookies()) {
@@ -137,6 +152,6 @@ public class AuthService {
             }
         }
 
-        throw new RuntimeException("Refresh token missing");
+        throw new UnauthorizedException();
     }
 }

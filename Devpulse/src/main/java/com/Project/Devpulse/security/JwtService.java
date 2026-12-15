@@ -76,7 +76,7 @@ public class JwtService {
 
     public Jws<Claims> parse(String token){
         try{
-            return Jwts.parser().verifyWith(secretKey).build().parseSignedClaims(token);
+            return Jwts.parser().verifyWith(secretKey).requireIssuer(issuer).build().parseSignedClaims(token);
         }
         catch (JwtException e){
             throw e;
@@ -86,7 +86,7 @@ public class JwtService {
     public boolean isAccessToken(String token){
         try{
             Claims c = parse(token).getPayload();
-            return c.get("typ", String.class).equals("access");
+            return "access".equals(c.get("typ", String.class));
         }
         catch (JwtException e){
             return false;
@@ -96,7 +96,7 @@ public class JwtService {
     public boolean isRefreshToken(String token){
         try{
             Claims c = parse(token).getPayload();
-            return c.get("typ", String.class).equals("refresh");
+            return "refresh".equals(c.get("typ", String.class));
         }
         catch (JwtException e){
             return false;

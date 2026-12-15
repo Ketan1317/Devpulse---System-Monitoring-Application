@@ -2,7 +2,6 @@ package com.Project.Devpulse.Controllers;
 
 import com.Project.Devpulse.DTOs.User.LoginRequest;
 import com.Project.Devpulse.DTOs.User.LoginResponse;
-import com.Project.Devpulse.DTOs.User.RefreshRequest;
 import com.Project.Devpulse.DTOs.User.RegisterRequest;
 import com.Project.Devpulse.Services.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,9 +25,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@RequestBody LoginRequest request, HttpServletResponse response) {
-        System.out.println("Login attempt for email: " + request.email());
-        System.out.println("Password: " + request.password());
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
         return ResponseEntity.ok(authService.login(request.email(), request.password(),response));
     }
 
