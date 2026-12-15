@@ -1,12 +1,18 @@
+import { LoaderCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { PageHeader, Panel } from "@/components/workspace";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { createMonitor } from "@/api/monitorApi";
+import { apiErrorMessage } from "@/api/errorMessage";
+import { useCreateMonitor } from "@/queries/monitorMutations";
 import type { CreateMonitorRequest, MonitorType } from "@/types/monitor";
 
 export default function CreateMonitor() {
   const navigate = useNavigate();
-  const [loading, setLoading] = useState(false);
+  const { mutate, isPending } = useCreateMonitor();
+  const [errorMessage, setErrorMessage] = useState<string>();
 
   const [formData, setFormData] = useState<CreateMonitorRequest>({
     name: "",
@@ -15,92 +21,42 @@ export default function CreateMonitor() {
     intervalSeconds: 60,
   });
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
     if (!formData.name.trim()) return toast.error("Monitor name is required");
     if (!formData.url.trim()) return toast.error("URL is required");
 
-    try {
-      setLoading(true);
-      await createMonitor(formData);
-      toast.success("Monitor created successfully!");
-      navigate("/monitors");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (error: any) {
-      toast.error(error?.response?.data?.message || "Failed to create monitor");
-    } finally {
-      setLoading(false);
-    }
+    setErrorMessage(undefined);
+    mutate(formData, {
+      onSuccess: () => {
+        toast.success("Monitor created");
+        navigate("/monitors");
+      },
+      onError: (error) => {
+        setErrorMessage(apiErrorMessage(error, "Could not create the monitor."));
+      },
+    });
   };
 
-  return (
-    <div className="max-w-2xl mx-auto p-6">
-      <div className="mb-10">
-        <h1 className="text-4xl font-bold tracking-tight">Create New Monitor</h1>
-        <p className="mt-2 text-zinc-400">Add a website or API endpoint to monitor</p>
-      </div>
-
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-8">
-        <form onSubmit={handleSubmit} className="space-y-8">
-          <div>
-            <label className="block text-sm font-medium mb-2">Monitor Name</label>
-            <input
-              type="text"
-              placeholder="Production API"
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              className="w-full rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-4 focus:border-emerald-500 outline-none transition-colors"
-              required
-            />
+  return <div className="page-flow max-w-3xl">
+    <PageHeader title="New monitor" description="Set up recurring health checks for a website or API." back={{ to: "/monitors", label: "Monitors" }} />
+    <Panel title="Endpoint configuration">
+      <form onSubmit={handleSubmit}>
+        <div className="grid gap-5 p-5 sm:p-6">
+          <div className="field"><label htmlFor="monitor-name">Monitor name</label><Input id="monitor-name" className="h-9 bg-background" placeholder="Production API" required value={formData.name} onChange={(event) => setFormData({ ...formData, name: event.target.value })} /></div>
+          <div className="field"><label htmlFor="monitor-url">Endpoint URL</label><Input id="monitor-url" className="mono h-9 bg-background text-xs" type="url" placeholder="https://api.example.com/health" required value={formData.url} onChange={(event) => setFormData({ ...formData, url: event.target.value })} /><p className="label-muted text-xs">Use the full public HTTP or HTTPS URL.</p></div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="field"><label htmlFor="monitor-type">Type</label><select id="monitor-type" className="field-select" value={formData.type} onChange={(event) => setFormData({ ...formData, type: event.target.value as MonitorType })}><option value="WEBSITE">Website</option><option value="API">API endpoint</option></select></div>
+            <div className="field"><label htmlFor="monitor-interval">Check interval (seconds)</label><Input id="monitor-interval" className="mono h-9 bg-background" type="number" min={30} required value={formData.intervalSeconds || ""} onChange={(event) => setFormData({ ...formData, intervalSeconds: Number(event.target.value) })} /></div>
           </div>
-
-          <div>
-            <label className="block text-sm font-medium mb-2">URL / Endpoint</label>
-            <input
-              type="url"
-              placeholder="https://api.example.com/health"
-              value={formData.url}
-              onChange={(e) => setFormData({ ...formData, url: e.target.value })}
-              className="w-full rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-4 focus:border-emerald-500 outline-none transition-colors"
-              required
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div>
-              <label className="block text-sm font-medium mb-2">Type</label>
-              <select
-                value={formData.type}
-                onChange={(e) => setFormData({ ...formData, type: e.target.value as MonitorType })}
-                className="w-full rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-4 focus:border-emerald-500 outline-none"
-              >
-                <option value="WEBSITE">Website</option>
-                <option value="API">API</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-2">Check Interval (seconds)</label>
-              <input
-                type="number"
-                min={30}
-                value={formData.intervalSeconds}
-                onChange={(e) => setFormData({ ...formData, intervalSeconds: Number(e.target.value) })}
-                className="w-full rounded-2xl border border-zinc-700 bg-zinc-900 px-5 py-4 focus:border-emerald-500 outline-none"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:bg-zinc-700 text-black font-semibold py-4 rounded-2xl transition-all"
-          >
-            {loading ? "Creating Monitor..." : "Create Monitor"}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
+          {errorMessage && <p className="text-sm text-[var(--danger)]" role="alert">{errorMessage}</p>}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-5 py-4 sm:px-6">
+          <Button variant="outline" asChild><Link to="/monitors">Cancel</Link></Button>
+          <Button type="submit" disabled={isPending}>{isPending && <LoaderCircle className="animate-spin" aria-hidden />}{isPending ? "Creating…" : "Create monitor"}</Button>
+        </div>
+      </form>
+    </Panel>
+  </div>;
 }

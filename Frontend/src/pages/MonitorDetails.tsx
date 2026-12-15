@@ -1,242 +1,45 @@
-import { useEffect, useState } from "react";
+import { Activity, Gauge, History, Shield, TrendingUp } from "lucide-react";
 import { useParams } from "react-router-dom";
-import { 
-  Activity, Globe, Clock, TrendingUp, Shield 
-} from "lucide-react";
+import { useMonitor, useMonitorHistory } from "@/queries/queries";
+import { HealthRing, MonitorPlot } from "@/components/monitor-charts";
+import { CheckHistory } from "@/components/check-history";
+import { LoadError, Metrics, PageHeader, Panel, Status, TableSkeleton } from "@/components/workspace";
+import { MonitorLoading } from "@/components/route-loading";
+import { Skeleton } from "@/components/ui/skeleton";
 
-import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  Tooltip,
-  CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
-} from "recharts";
-
-import { getMonitorById, getMonitorHistory } from "@/api/monitorApi";
-import type { MonitorResponse, MonitorHistoryResponse } from "@/types/monitor";
+const date = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const back = { to: "/monitors", label: "Monitors" };
 
 export default function MonitorDetails() {
   const { id } = useParams();
-  const [loading, setLoading] = useState(true);
-  const [monitor, setMonitor] = useState<MonitorResponse | null>(null);
-  const [history, setHistory] = useState<MonitorHistoryResponse[]>([]);
+  const monitorResult = useMonitor(id);
+  const historyResult = useMonitorHistory(id);
+  const monitor = monitorResult.data;
+  const history = historyResult.data;
+  const recent = history?.slice(0, 50) ?? [];
+  const passed = recent.filter((check) => check.healthy).length;
+  const pending = historyResult.isPending;
+  if (id && monitorResult.isPending && pending) return <MonitorLoading />;
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/immutability
-    if (id) loadData();
-  }, [id]);
-
-  const loadData = async () => {
-    try {
-      setLoading(true);
-      const [monitorRes, historyRes] = await Promise.all([
-        getMonitorById(id!),
-        getMonitorHistory(id!),
-      ]);
-
-      setMonitor(monitorRes.data);
-      setHistory(historyRes.data);
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  if (loading) return <MonitorDetailSkeleton />;
-  if (!monitor) return <div className="p-8 text-red-500 text-center">Monitor not found</div>;
-
-  // Prepare chart data (last 50 checks to avoid overcrowding)
-  const recentHistory = history.slice(-50);
-
-  const latencyData = recentHistory.map((item) => ({
-    time: new Date(item.checkedAt).toLocaleTimeString([], { 
-      hour: '2-digit', 
-      minute: '2-digit' 
-    }),
-    latency: item.latencyMs,
-    fullTime: new Date(item.checkedAt).toLocaleString(),
-  }));
-
-  const pieData = [
-    { name: "Healthy", value: recentHistory.filter(h => h.healthy).length },
-    { name: "Failed", value: recentHistory.filter(h => !h.healthy).length },
+  const metrics = [
+    { label: "Recent uptime", value: recent.length ? `${((passed / recent.length) * 100).toFixed(2)}%` : "—", icon: TrendingUp },
+    { label: "Average latency", value: recent.length ? `${Math.round(recent.reduce((sum, check) => sum + check.latencyMs, 0) / recent.length)} ms` : "—", icon: Gauge },
+    { label: "Checks in history", value: history?.length ?? "—", icon: History },
+    { label: "SSL remaining", value: monitor?.sslDaysRemaining == null ? "—" : `${monitor.sslDaysRemaining} days`, icon: Shield },
   ];
 
-  const uptime = recentHistory.length === 0 
-    ? 100 
-    : ((recentHistory.filter(h => h.healthy).length / recentHistory.length) * 100).toFixed(2);
-
-  const avgLatency = recentHistory.length === 0 
-    ? 0 
-    : Math.round(recentHistory.reduce((sum, item) => sum + item.latencyMs, 0) / recentHistory.length);
-
-  return (
-    <div className="space-y-8 p-6">
-      {/* Header */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-8">
-        <div className="flex items-start justify-between">
-          <div className="flex items-center gap-4">
-            <Globe className="text-emerald-500" size={36} />
-            <div>
-              <h1 className="text-4xl font-bold tracking-tight">{monitor.name}</h1>
-              <p className="text-xl text-zinc-400 break-all mt-1">{monitor.url}</p>
-            </div>
+  return <div className="page-flow">
+    <PageHeader title={monitor?.name ?? "Monitor"} back={back} description={monitor && <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><a href={monitor.url} target="_blank" rel="noopener noreferrer" className="mono break-all text-xs hover:underline">{monitor.url}</a><span className="text-xs md:hidden">{monitor.type === "API" ? "API" : "Website"} · Every {monitor.intervalSeconds} s</span></div>} actions={monitor && <Status tone={monitor.active ? "success" : "muted"}>{monitor.active ? "Active" : "Paused"}</Status>} />
+    {monitorResult.isError && !monitor ? <LoadError title="Could not load the monitor" error={monitorResult.error} retry={() => void monitorResult.refetch()} /> :
+      <>
+        <Metrics items={metrics.map((metric) => ({ ...metric, value: pending ? <Skeleton className="h-6 w-20" /> : metric.value }))} />
+        {historyResult.isError && !history ? <LoadError title="Could not load check history" error={historyResult.error} retry={() => void historyResult.refetch()} /> : <>
+          <div className="chart-grid">
+            <Panel title="Response time" subtitle="Most recent 50 checks"><div className="chart-body">{pending ? <Skeleton className="h-full w-full" /> : <MonitorPlot type="line" unit="ms" data={[...recent].reverse().map((item) => ({ label: date.format(new Date(item.checkedAt)), value: item.latencyMs }))} />}</div></Panel>
+            <Panel title="Check results" subtitle="Most recent 50 checks"><div className="chart-body">{pending ? <div className="grid h-full place-items-center"><Skeleton className="size-32 rounded-full" /></div> : <HealthRing healthy={passed} down={recent.length - passed} healthyLabel="Passed" downLabel="Failed" />}</div></Panel>
           </div>
-
-          <span
-            className={`px-5 py-2 rounded-2xl text-sm font-semibold ${
-              monitor.active
-                ? "bg-emerald-500/10 text-emerald-400"
-                : "bg-red-500/10 text-red-400"
-            }`}
-          >
-            {monitor.active ? "● ACTIVE" : "● INACTIVE"}
-          </span>
-        </div>
-
-        {/* KPI Stats */}
-        <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
-          <StatCard title="Uptime" value={`${uptime}%`} icon={<TrendingUp className="text-emerald-500" />} />
-          <StatCard title="Avg Latency" value={`${avgLatency} ms`} icon={<Activity />} />
-          <StatCard title="Total Checks" value={history.length.toString()} icon={<Clock />} />
-          <StatCard 
-            title="SSL Remaining" 
-            value={monitor.sslDaysRemaining ? `${monitor.sslDaysRemaining} days` : "N/A"} 
-            icon={<Shield />} 
-          />
-        </div>
-      </div>
-
-      {/* Charts */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Latency Trend */}
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
-          <h2 className="mb-6 font-semibold text-lg">Response Time Trend</h2>
-          <ResponsiveContainer width="100%" height={340}>
-            <LineChart data={latencyData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
-              <XAxis dataKey="time" stroke="#71717a" fontSize={12} />
-              <YAxis stroke="#71717a" />
-              <Tooltip 
-                labelFormatter={(label) => `Time: ${label}`}
-                contentStyle={{ backgroundColor: '#18181b', border: '1px solid #3f3f46' }}
-              />
-              <Line 
-                type="natural" 
-                dataKey="latency" 
-                stroke="#10b981" 
-                strokeWidth={3}
-                dot={{ fill: "#10b981", r: 4 }}
-                activeDot={{ r: 7 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Health Distribution */}
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
-          <h2 className="mb-6 font-semibold text-lg">Health Distribution</h2>
-          <ResponsiveContainer width="100%" height={340}>
-            <PieChart>
-              <Pie
-                data={pieData}
-                cx="50%"
-                cy="50%"
-                innerRadius={90}
-                outerRadius={130}
-                dataKey="value"
-              >
-                <Cell fill="#10b981" />
-                <Cell fill="#ef4444" />
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="flex justify-center gap-8 mt-6">
-            {pieData.map((entry, index) => (
-              <div key={index} className="flex items-center gap-3">
-                <div className={`w-4 h-4 rounded-full ${index === 0 ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                <span className="text-zinc-400">{entry.name}</span>
-                <span className="font-semibold">{entry.value}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Checks Table */}
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-950 p-6">
-        <h2 className="mb-6 font-semibold text-lg">Recent Checks</h2>
-        
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-full">
-            <thead>
-              <tr className="border-b border-zinc-800 text-left text-zinc-400">
-                <th className="pb-4 pl-2">Timestamp</th>
-                <th className="pb-4">Status</th>
-                <th className="pb-4">Status Code</th>
-                <th className="pb-4">Latency</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-800">
-              {history.slice(0, 20).map((check, index) => (
-                <tr key={index} className="hover:bg-zinc-900/50 transition-colors">
-                  <td className="py-4 pl-2 text-sm text-zinc-300">
-                    {new Date(check.checkedAt).toLocaleString()}
-                  </td>
-                  <td className="py-4">
-                    <span
-                      className={`inline-flex px-4 py-1 rounded-full text-xs font-medium ${
-                        check.healthy 
-                          ? "bg-emerald-500/10 text-emerald-400" 
-                          : "bg-red-500/10 text-red-400"
-                      }`}
-                    >
-                      {check.healthy ? "UP" : "DOWN"}
-                    </span>
-                  </td>
-                  <td className="py-4 font-mono text-sm">{check.statusCode}</td>
-                  <td className="py-4 font-medium">{check.latencyMs} ms</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* Stat Card Component */
-function StatCard({ title, value, icon }: { title: string; value: string; icon: React.ReactNode }) {
-  return (
-    <div className="rounded-2xl border border-zinc-800 p-5 bg-zinc-950">
-      <div className="flex items-center justify-between text-zinc-400">
-        <p className="text-sm">{title}</p>
-        {icon}
-      </div>
-      <p className="mt-4 text-4xl font-bold tracking-tight">{value}</p>
-    </div>
-  );
-}
-
-/* Skeleton Loader */
-function MonitorDetailSkeleton() {
-  return (
-    <div className="space-y-8 p-6">
-      <div className="h-52 bg-zinc-800 rounded-3xl animate-pulse" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        {[...Array(2)].map((_, i) => (
-          <div key={i} className="h-96 bg-zinc-800 rounded-3xl animate-pulse" />
-        ))}
-      </div>
-      <div className="h-96 bg-zinc-800 rounded-3xl animate-pulse" />
-    </div>
-  );
+          <Panel title="Check history" action={<Activity size={16} className="text-muted-foreground" aria-hidden />}>{pending ? <TableSkeleton compact /> : <CheckHistory checks={history ?? []} />}</Panel>
+        </>}
+      </>}
+  </div>;
 }
